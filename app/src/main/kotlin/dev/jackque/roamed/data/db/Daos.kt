@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -38,6 +39,13 @@ abstract class ExploredCellDao {
 
     @Query("SELECT COUNT(*) FROM explored_cell WHERE source = :source")
     abstract suspend fun countBySource(source: Int): Int
+
+    /** One square, for merging an imported copy of it into the one already here. */
+    @Query("SELECT * FROM explored_cell WHERE x = :x AND y = :y")
+    abstract suspend fun find(x: Int, y: Int): ExploredCellEntity?
+
+    @Update
+    abstract suspend fun update(cell: ExploredCellEntity)
 
     @Query("SELECT MIN(firstSeen) FROM explored_cell")
     abstract suspend fun firstEverTimestamp(): Long?

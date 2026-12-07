@@ -30,7 +30,11 @@ are for map tiles and (optionally) naming the countries you pass through.
   plus a status line that tells you tracking is actually alive and a button to start or stop it.
   Sideload-only by design - see below.
 - **Your data stays yours.** Export a full backup as JSON, the uncovered area as GeoJSON, or your
-  trail as GPX. Import a backup to merge an old phone's map into this one.
+  trail as GPX.
+- **Two phones add up.** Merging in a backup adds it to the map instead of replacing it, so a
+  second device's routes can be folded in: export on one, merge it in on the other. Nothing is
+  ever removed, a square both maps have keeps the earlier first visit, and running the same file
+  twice does nothing the second time.
 - **Rescue a trip it missed.** Import a Google Maps Timeline export or a GPX from any other
   tracker, and the ground it covers gets uncovered as if the app had been watching. The Timeline
   reader is deliberately structural rather than tied to one schema, because Google has changed

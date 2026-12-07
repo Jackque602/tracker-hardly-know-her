@@ -82,9 +82,19 @@ class SettingsViewModel(
             }
             _busy.value = false
             _message.value = result.fold(
-                onSuccess = { added ->
-                    if (added == 0) "Nothing new in that backup - the map already had all of it."
-                    else "Added $added squares from the backup."
+                onSuccess = { merged ->
+                    val added = merged.added
+                    val deepened = merged.deepened
+                    when {
+                        added > 0 && deepened > 0 ->
+                            "Merged in $added new squares, and $deepened you already had now " +
+                                "carry what the other map knew."
+                        added > 0 -> "Merged in $added new squares. Nothing was replaced."
+                        deepened > 0 ->
+                            "No new ground, but $deepened squares now carry earlier dates from " +
+                                "that map."
+                        else -> "Nothing to add - your map already had everything in that file."
+                    }
                 },
                 onFailure = { "Import failed: ${it.message}" },
             )

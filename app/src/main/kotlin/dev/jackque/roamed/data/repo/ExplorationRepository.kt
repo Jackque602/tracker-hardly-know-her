@@ -17,6 +17,7 @@ import dev.jackque.roamed.core.importer.ImportedFix
 import dev.jackque.roamed.core.importer.ImportedTrack
 import dev.jackque.roamed.core.model.CellRecord
 import dev.jackque.roamed.core.model.CellSource
+import dev.jackque.roamed.core.model.mergedWith
 import dev.jackque.roamed.core.model.TrackPointRecord
 import dev.jackque.roamed.core.stats.ExplorationStats
 import dev.jackque.roamed.data.db.DailyStatEntity
@@ -25,6 +26,7 @@ import dev.jackque.roamed.data.db.RoamedDatabase
 import dev.jackque.roamed.data.db.TrackPointEntity
 import dev.jackque.roamed.data.db.VisitedPlaceEntity
 import dev.jackque.roamed.data.db.YearCount
+import androidx.room.withTransaction
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +58,15 @@ data class FogState(
     val areaSquareMeters: Double = 0.0,
     val lastFix: Fix? = null,
 )
+
+/**
+ * What merging a backup in actually did.
+ *
+ * [deepened] is squares both maps already had where the imported copy knew something this one did
+ * not - an earlier first visit, a later last one, or that the ground was driven rather than flown.
+ * It being zero on a second run of the same file is the point: the merge is repeatable.
+ */
+data class BackupImportResult(val added: Int, val deepened: Int)
 
 /** What an import of someone else's track file actually added. */
 data class TrackImportResult(
@@ -465,31 +476,76 @@ class ExplorationRepository(
      * Merging rather than replacing is deliberate: importing a backup from an old phone should add
      * to the map, not wipe the last month off it.
      */
-    suspend fun importBackup(text: String): Int = withContext(io) {
+    suspend fun importBackup(text: String): BackupImportResult = withContext(io) {
         val records = BackupReader.read(text)
         mutex.withLock {
             var added = 0
+            var deepened = 0
             records.chunked(IMPORT_CHUNK).forEach { chunk ->
-                val fresh = chunk.filterNot { index.contains(CellKey.pack(it.x, it.y)) }
-                if (fresh.isNotEmpty()) {
-                    database.exploredCellDao().insertNew(
-                        fresh.map {
-                            ExploredCellEntity(
-                                it.x, it.y, it.firstSeen, it.lastSeen, it.visits, it.source.id,
-                            )
-                        },
-                    )
-                    index.addAll(fresh.map { CellKey.pack(it.x, it.y) })
-                    airIndex.addAll(
-                        fresh.filter { it.source == CellSource.AIR }
-                            .map { CellKey.pack(it.x, it.y) },
-                    )
-                    added += fresh.size
+                database.withTransaction {
+                    val fresh = ArrayList<CellRecord>(chunk.size)
+                    for (record in chunk) {
+                        val key = CellKey.pack(record.x, record.y)
+                        val existing = if (index.contains(key)) {
+                            database.exploredCellDao().find(record.x, record.y)
+                        } else {
+                            null
+                        }
+                        if (existing == null) {
+                            fresh.add(record)
+                            continue
+                        }
+                        if (mergeInto(existing, record)) deepened++
+                    }
+                    if (fresh.isNotEmpty()) {
+                        database.exploredCellDao().insertNew(
+                            fresh.map {
+                                ExploredCellEntity(
+                                    it.x, it.y, it.firstSeen, it.lastSeen, it.visits, it.source.id,
+                                )
+                            },
+                        )
+                        index.addAll(fresh.map { CellKey.pack(it.x, it.y) })
+                        airIndex.addAll(
+                            fresh.filter { it.source == CellSource.AIR }
+                                .map { CellKey.pack(it.x, it.y) },
+                        )
+                        added += fresh.size
+                    }
                 }
             }
             publish(_state.value.lastFix)
-            added
+            BackupImportResult(added, deepened)
         }
+    }
+
+    /**
+     * Folds an imported copy of a square into the one already stored.
+     *
+     * Returns whether anything actually changed, so a re-import of the same file can honestly
+     * report that it did nothing. The rule itself lives in [mergedWith], in the core module, where
+     * it is tested.
+     */
+    private suspend fun mergeInto(existing: ExploredCellEntity, imported: CellRecord): Boolean {
+        val current = CellRecord(
+            existing.x, existing.y, existing.firstSeen, existing.lastSeen, existing.visits,
+            CellSource.of(existing.source),
+        )
+        val merged = current.mergedWith(imported)
+        if (merged == current) return false
+        database.exploredCellDao().update(
+            existing.copy(
+                firstSeen = merged.firstSeen,
+                lastSeen = merged.lastSeen,
+                visits = merged.visits,
+                source = merged.source.id,
+            ),
+        )
+        // A square the other phone actually drove through stops being merely flown over.
+        if (merged.source == CellSource.GROUND && current.source == CellSource.AIR) {
+            airIndex.removeAll(listOf(CellKey.pack(existing.x, existing.y)))
+        }
+        return true
     }
 
     /** Walks every stored cell a page at a time, so an export never holds the lot in memory. */

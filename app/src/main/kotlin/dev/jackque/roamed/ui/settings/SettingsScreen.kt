@@ -221,7 +221,15 @@ fun SettingsScreen() {
                     OutlinedButton(
                         onClick = { backupImporter.launch(arrayOf("application/json", "*/*")) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Import backup") }
+                    ) { Text("Merge in a backup") }
+                    Text(
+                        "Adds a backup to this map instead of replacing it, so two phones can be " +
+                            "combined: export on one, merge it in on the other. Nothing is ever " +
+                            "removed, and a square both maps have keeps the earlier first visit. " +
+                            "Safe to run twice - the second time does nothing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     OutlinedButton(
                         onClick = {
                             trackImporter.launch(
